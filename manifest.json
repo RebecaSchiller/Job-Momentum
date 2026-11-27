@@ -1,0 +1,16 @@
+{
+  "name": "Job Momentum",
+  "short_name": "Job Momentum",
+  "description": "Track every job application, hiring manager, and LinkedIn connection in a Google Sheet you own.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#002366",
+  "theme_color": "#002366",
+  "orientation": "any",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
