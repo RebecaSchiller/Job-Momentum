@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Job Momentum Setup Guide</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+<link href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Josefin Sans',sans-serif;background:#F0F4F9;color:#1A1F2E;font-size:16px;line-height:1.7}
+  header{background:#002366;color:#fff;padding:2.2rem 1.5rem;text-align:center;border-bottom:2px solid #3A6DB5}
+  header h1{font-size:26px;margin-bottom:4px}
+  header p{color:#D6E4F5;font-size:14px}
+  main{max-width:760px;margin:0 auto;padding:1.5rem 1rem 4rem}
+  h2{font-size:20px;color:#002366;margin:2rem 0 .6rem}
+  .step{background:#fff;border:.5px solid rgba(58,109,181,.25);border-radius:14px;padding:1rem 1.25rem;margin-bottom:12px;box-shadow:0 1px 4px rgba(0,35,102,.08)}
+  .step h3{font-size:16px;margin-bottom:4px}
+  .step h3 span{display:inline-flex;width:26px;height:26px;border-radius:50%;background:#002366;color:#fff;font-size:13px;align-items:center;justify-content:center;margin-right:8px}
+  .note{background:#D6E4F5;border-radius:10px;padding:.7rem 1rem;font-size:14px;margin-top:.6rem}
+  .warn{background:#FEF3C7;border:1px solid #F59E0B;color:#78350F;border-radius:10px;padding:.7rem 1rem;font-size:14px;margin-top:.6rem}
+  pre{background:#0f1624;color:#e8edf5;border-radius:10px;padding:1rem;overflow:auto;max-height:340px;font-size:12px;line-height:1.5;margin-top:.6rem}
+  button{font-family:inherit;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;background:#002366;color:#fff;border:none;border-radius:10px;padding:9px 16px;cursor:pointer;margin-top:.6rem}
+  button:hover{background:#003d99}
+  code{background:#D6E4F5;color:#002366;padding:1px 6px;border-radius:4px;font-size:13px}
+  ul{margin:.4rem 0 0 1.2rem}
+  a{color:#3A6DB5}
+  footer{text-align:center;font-size:13px;color:#4A5568;margin-top:2rem}
+</style>
+</head>
+<body>
+<header><h1>Job Momentum Setup Guide</h1><p>About 10 minutes. You need a Google account and a web browser. Nothing to install.</p></header>
+<main>
+<h2>Set up your sheet</h2>
+
+<div class="step"><h3><span>1</span>Create a blank Google Sheet</h3>
+<p>Go to <a href="https://sheets.google.com" target="_blank" rel="noopener">sheets.google.com</a>, sign in, and start a blank spreadsheet. Name it anything you like, such as Job Momentum.</p>
+<div class="note">You do not need to rename the tab or add headers. Job Momentum creates a tab called <code>Jobs</code> with all columns and a status dropdown the first time it connects.</div></div>
+
+<div class="step"><h3><span>2</span>Open Apps Script</h3>
+<p>In your sheet, choose <strong>Extensions</strong>, then <strong>Apps Script</strong>. A new tab opens with a file called <code>Code.gs</code>.</p></div>
+
+<div class="step"><h3><span>3</span>Paste the script</h3>
+<p>Click inside the editor, press Ctrl+A (Command+A on a Mac) to select everything, and delete it. Then copy the script below and paste it in. Press Ctrl+S (Command+S) to save.</p>
+<button id="copyBtn" type="button">Copy script</button>
+<pre id="code">/**
+ * Job Momentum - Apps Script backend
+ * Plain Speaking Communications
+ *
+ * Container-bound to the user&#x27;s own Google Sheet. All requests are GET.
+ * Long text (job description, notes) arrives in small pieces through the
+ * &quot;cell&quot; action, because a GET URL cannot carry a full job description.
+ *
+ * Schema rule: add future columns at the END of HEADERS. Never insert.
+ */
+
+var SHEET_NAME = &quot;Jobs&quot;;
+
+var HEADERS = [
+  &quot;ID&quot;,                       // A
+  &quot;Company&quot;,                  // B
+  &quot;Job Title&quot;,                // C
+  &quot;Status&quot;,                   // D
+  &quot;Date Applied&quot;,             // E
+  &quot;Apply Link&quot;,               // F
+  &quot;Hiring Manager&quot;,           // G
+  &quot;Hiring Manager LinkedIn&quot;,  // H
+  &quot;Connect With&quot;,             // I
+  &quot;Job Description&quot;,          // J
+  &quot;Notes&quot;,                    // K
+  &quot;Added At&quot;                  // L
+];
+
+// Keep in sync with STATUSES in index.html
+var STATUSES = [
+  &quot;Researching&quot;,
+  &quot;Applied&quot;,
+  &quot;Screening&quot;,
+  &quot;Interviewing&quot;,
+  &quot;Offer&quot;,
+  &quot;Rejected&quot;,
+  &quot;Withdrawn&quot;
+];
+
+var MAX_CELL = 45000; // Google Sheets allows 50,000 characters per cell
+
+function doGet(e) {
+  return handleAction((e &amp;&amp; e.parameter) ? e.parameter : {});
+}
+
+function handleAction(p) {
+  var out;
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(15000);
+    switch (p.action) {
+      case &quot;init&quot;:   out = initSheet_(); break;
+      case &quot;read&quot;:   out = readRows_(); break;
+      case &quot;append&quot;: out = appendRow_(p); break;
+      case &quot;write&quot;:  out = writeRow_(p); break;
+      case &quot;cell&quot;:   out = writeCell_(p); break;
+      case &quot;delete&quot;: out = deleteRow_(p); break;
+      default:       out = { error: &quot;Unknown action&quot; };
+    }
+  } catch (err) {
+    out = { error: String(err &amp;&amp; err.message ? err.message : err) };
+  } finally {
+    try { lock.releaseLock(); } catch (ignore) {}
+  }
+  return ContentService
+    .createTextOutput(JSON.stringify(out))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+/* ---------- helpers ---------- */
+
+function getSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_NAME);
+  if (sheet) return sheet;
+
+  // Fresh spreadsheet with one empty default tab: rename it instead of adding a second tab.
+  var sheets = ss.getSheets();
+  if (sheets.length === 1 &amp;&amp; sheets[0].getLastRow() === 0) {
+    sheets[0].setName(SHEET_NAME);
+    return sheets[0];
+  }
+  return ss.insertSheet(SHEET_NAME);
+}
+
+function toText_(v) {
+  if (v === null || v === undefined) return &quot;&quot;;
+  if (Object.prototype.toString.call(v) === &quot;[object Date]&quot;) {
+    var tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+    return Utilities.formatDate(v, tz, &quot;yyyy-MM-dd&quot;);
+  }
+  return String(v);
+}
+
+function clean_(v) {
+  var s = toText_(v);
+  return s.length &gt; MAX_CELL ? s.substring(0, MAX_CELL) : s;
+}
+
+function checkRow_(sheet, p) {
+  var row = parseInt(p.row, 10);
+  if (!row || row &lt; 2 || row &gt; sheet.getLastRow()) {
+    throw new Error(&quot;Row not found. Reload the app.&quot;);
+  }
+  var id = toText_(sheet.getRange(row, 1).getValue());
+  if (!p.id || id !== String(p.id)) {
+    throw new Error(&quot;The sheet changed since it was loaded. Reload the app.&quot;);
+  }
+  return row;
+}
+
+/* ---------- actions ---------- */
+
+function initSheet_() {
+  var sheet = getSheet_();
+  var n = HEADERS.length;
+
+  if (sheet.getLastRow() === 0 || toText_(sheet.getRange(1, 1).getValue()) === &quot;&quot;) {
+    sheet.getRange(1, 1, 1, n).setValues([HEADERS]).setFontWeight(&quot;bold&quot;);
+    sheet.setFrozenRows(1);
+  }
+
+  // Plain text everywhere, so a job description that starts with &quot;=&quot; or &quot;+&quot;
+  // is stored as text and dates are never converted.
+  var maxRows = sheet.getMaxRows();
+  if (sheet.getMaxColumns() &lt; n) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), n - sheet.getMaxColumns());
+  }
+  sheet.getRange(1, 1, maxRows, n).setNumberFormat(&quot;@&quot;);
+
+  // Status dropdown inside the sheet itself
+  if (maxRows &gt; 1) {
+    var rule = SpreadsheetApp.newDataValidation()
+      .requireValueInList(STATUSES, true)
+      .setAllowInvalid(true)
+      .build();
+    sheet.getRange(2, 4, maxRows - 1, 1).setDataValidation(rule);
+  }
+
+  return { ok: true, headers: HEADERS, statuses: STATUSES };
+}
+
+function readRows_() {
+  var sheet = getSheet_();
+  var lastRow = sheet.getLastRow();
+  if (lastRow === 0) return { rows: [] };
+  var values = sheet.getRange(1, 1, lastRow, HEADERS.length).getValues();
+  var rows = values.map(function (r) { return r.map(toText_); });
+  return { rows: rows };
+}
+
+function appendRow_(p) {
+  var sheet = getSheet_();
+  var row = JSON.parse(p.row);
+  if (!Array.isArray(row)) throw new Error(&quot;Bad row&quot;);
+  var out = [];
+  for (var i = 0; i &lt; HEADERS.length; i++) out.push(clean_(row[i]));
+  if (!out[0]) throw new Error(&quot;Missing ID&quot;);
+
+  var target = Math.max(sheet.getLastRow(), 1) + 1;
+  sheet.getRange(target, 1, 1, HEADERS.length).setNumberFormat(&quot;@&quot;).setValues([out]);
+  return { success: true, row: target };
+}
+
+// vals is a JSON array the same length as HEADERS. null means &quot;leave this cell alone&quot;.
+function writeRow_(p) {
+  var sheet = getSheet_();
+  var row = checkRow_(sheet, p);
+  var vals = JSON.parse(p.vals);
+  if (!Array.isArray(vals)) throw new Error(&quot;Bad values&quot;);
+  for (var i = 1; i &lt; HEADERS.length; i++) { // never touch the ID column
+    if (vals[i] === null || vals[i] === undefined) continue;
+    sheet.getRange(row, i + 1).setNumberFormat(&quot;@&quot;).setValue(clean_(vals[i]));
+  }
+  return { success: true };
+}
+
+// Writes one cell. With append=1 the text is added to the end of what is already there.
+function writeCell_(p) {
+  var sheet = getSheet_();
+  var row = checkRow_(sheet, p);
+  var col = parseInt(p.col, 10);
+  if (!col || col &lt; 2 || col &gt; HEADERS.length) throw new Error(&quot;Bad column&quot;);
+  var cell = sheet.getRange(row, col).setNumberFormat(&quot;@&quot;);
+  var next = clean_(p.value);
+  if (p.append === &quot;1&quot;) {
+    next = clean_(toText_(cell.getValue()) + next);
+  }
+  cell.setValue(next);
+  return { success: true };
+}
+
+function deleteRow_(p) {
+  var sheet = getSheet_();
+  var row = checkRow_(sheet, p);
+  sheet.deleteRow(row);
+  return { success: true };
+}
+</pre></div>
+
+<div class="step"><h3><span>4</span>Deploy it as a web app</h3>
+<ul>
+<li>Click the blue <strong>Deploy</strong> button, then <strong>New deployment</strong>.</li>
+<li>Click the gear next to "Select type" and choose <strong>Web app</strong>.</li>
+<li>Set <strong>Execute as</strong> to <code>Me</code> and <strong>Who has access</strong> to <code>Anyone</code>.</li>
+<li>Click <strong>Deploy</strong>, then <strong>Authorize access</strong>, and sign in.</li>
+<li>If Google says it has not verified the app, click <strong>Advanced</strong>, then <strong>Go to (project name) (unsafe)</strong>, then <strong>Allow</strong>. The script only touches the sheet it lives in.</li>
+<li>Copy the Web App URL. It ends in <code>/exec</code>.</li>
+</ul>
+<div class="warn"><strong>Treat the URL like a password.</strong> "Anyone" access means anyone who has the URL can read and change this sheet. Do not post it or share it. The URL is not listed anywhere and nobody can guess it, but it is the only thing protecting your data.</div></div>
+
+<div class="step"><h3><span>5</span>Connect the app</h3>
+<p>Open Job Momentum, paste the Web App URL, and click <strong>Connect my sheet</strong>. Your jobs screen appears. Select <strong>Add job</strong> to log your first application.</p></div>
+
+<h2>What goes in each job</h2>
+<div class="step"><ul>
+<li><strong>Company</strong> and <strong>job title</strong></li>
+<li><strong>Application status</strong>: Researching, Applied, Screening, Interviewing, Offer, Rejected, or Withdrawn</li>
+<li><strong>Date application submitted</strong>. Setting the status to Applied fills in today's date if you leave it blank.</li>
+<li><strong>Link to apply</strong>, <strong>hiring manager</strong>, and <strong>hiring manager LinkedIn</strong></li>
+<li><strong>Who to connect with on LinkedIn</strong>: one person per line, with a profile link if you have one</li>
+<li><strong>Job description</strong> and <strong>notes</strong></li>
+</ul>
+<div class="note">An application that stays in Applied for 7 days gets an amber badge. At 14 days it turns red and appears in a banner at the top.</div></div>
+
+<h2>Troubleshooting</h2>
+<div class="step">
+<p><strong>"Could not connect."</strong> Check that you copied the full URL ending in <code>/exec</code> and that "Who has access" is <code>Anyone</code>.</p>
+<p style="margin-top:.6rem"><strong>You edited the script and nothing changed.</strong> Deploy again: <strong>Deploy</strong>, <strong>Manage deployments</strong>, the pencil icon, <strong>New version</strong>, <strong>Deploy</strong>. The URL stays the same.</p>
+<p style="margin-top:.6rem"><strong>Editing the sheet by hand.</strong> You can edit cells in the sheet directly. Do not delete or reorder the columns, and do not change the ID in column A.</p>
+<p style="margin-top:.6rem"><strong>A save fails with "The sheet changed."</strong> Someone sorted or edited rows while the app was open. Use the reload button in the app and try again.</p>
+</div>
+<footer>Plain Speaking Communications &middot; plainspeakingcomms.com</footer>
+</main>
+<script>
+document.getElementById('copyBtn').addEventListener('click',function(){
+  var t=document.getElementById('code').textContent, b=this;
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy script'},1800)}).catch(function(){
+    var r=document.createRange();r.selectNodeContents(document.getElementById('code'));var s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent='Selected. Press Ctrl+C';
+  });
+});
+</script>
+</body>
+</html>
